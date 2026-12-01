@@ -64,6 +64,8 @@ uv run --no-project ~/.config/kitty/agent-status/setup-hooks.py --remove --apply
 ## 限制與排錯
 
 - 限同一個 kitty process，也包含其他 OS windows。SSH／tmux 內的 agents 不支援。
+- 支援本機 zmx session 中的 agents：顯示在目前 attach 該 session 的每個 window，detach 後不再顯示；session 在 kitty 外建立也適用。經 SSH attach 的遠端 zmx 不支援。
+- zmx 中的 hook 狀態寫在 `$XDG_RUNTIME_DIR/kitty-agent-status-<uid>/`（沒有該變數時用系統暫存目錄）；kitty 需能執行 `zmx` 指令。
 - 背景狀態涵蓋 shell／terminal 與 Claude subagent（讀輸入框下方的 agent 列），不包含 Codex subagent 或排程。
 - 偵測依賴畫面文字；視窗太窄或 agent 改版可能造成誤判，當 coding agent 版本有升級時請注意。
 - 多行使用 kitty 內部 API，已在 kitty v0.48.2 驗證；排版異常時停用擴充並重啟 kitty。

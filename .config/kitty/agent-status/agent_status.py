@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 from collections.abc import Callable
@@ -76,6 +77,7 @@ class AgentState(TypedDict):
     kitty_pid: int
     window_id: int
     agent_pid: NotRequired[int]
+    zmx_seq: NotRequired[int]
 
 
 class WatchEvent(TypedDict, total=False):
@@ -224,7 +226,8 @@ def normalize_hook(
         or payload.get("agent_id")
     ):
         return None
-    if not payload.get("session_id") or kitty_pid <= 0 or window_id <= 0:
+    # zmx events use 0 for both: they reach kitty through a file, not a window.
+    if not payload.get("session_id") or kitty_pid < 0 or window_id < 0:
         return None
     keys = (
         "hook_event_name",
@@ -260,8 +263,52 @@ def normalize_hook(
     )
 
 
+def zmx_state_path(name: str) -> str:
+    if not name or "/" in name:
+        return ""
+    base = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
+    return os.path.join(base, f"kitty-agent-status-{os.getuid()}", f"zmx-{name}.json")
+
+
+def read_zmx_state(name: str) -> AgentState | None:
+    try:
+        with open(zmx_state_path(name), encoding="utf-8") as file:
+            return read_state(file.read(), 0, 0)
+    except OSError:
+        return None
+
+
+def write_zmx_state(name: str, event: AgentEvent) -> None:
+    """Hooks inside zmx keep the session's state; kitty reads it per attached window."""
+    import fcntl
+
+    path = zmx_state_path(name)
+    if not path:
+        return
+    directory = os.path.dirname(path)
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    if os.stat(directory).st_uid != os.getuid():
+        raise OSError(f"{directory} is not owned by this user")
+    with open(path, "a+", encoding="utf-8") as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        file.seek(0)
+        previous = read_state(file.read(), 0, 0)
+        state = transition(previous, event)
+        if state and state is not previous:
+            state["zmx_seq"] = (previous or {}).get("zmx_seq", 0) + 1
+            file.truncate(0)
+            file.write(json.dumps(state))
+
+
 def hook_main(agent: str) -> None:
     try:
+        session = os.environ.get("ZMX_SESSION")
+        if session:
+            # The KITTY_* variables belong to the window that created the session.
+            event = normalize_hook(agent, json.load(sys.stdin), 0, 0)
+            if event:
+                write_zmx_state(session, event)
+            return
         if os.environ.get("KITTY_AGENT_STATUS") != "1":
             return
         if not os.environ.get("KITTY_WINDOW_ID") or not os.environ.get("KITTY_PID"):
@@ -599,6 +646,15 @@ def window_status(window) -> tuple[str, str]:
         return "", "shell"
     if state and (state["agent"] != agent or state.get("agent_pid", pid) != pid):
         state = None
+    hooked = read_zmx_state(session) if session else None
+    if (
+        hooked
+        and hooked["agent"] == agent
+        and (not state or state.get("zmx_seq") != hooked.get("zmx_seq"))
+    ):
+        # Without agent_pid it differs from the result, so the window stores it.
+        state = hooked
+        state.update(kitty_pid=os.getpid(), window_id=window.id)
     previous = state["status"] if state else "unknown"
     text: list[str] = []
     # Join terminal-wrapped lines and read the live buffer even when scrolled up.
