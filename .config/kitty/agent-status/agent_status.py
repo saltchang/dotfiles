@@ -361,6 +361,71 @@ def on_cmd_startstop(boss, window, data: WatchEvent) -> None:
         tab.mark_tab_bar_dirty()
 
 
+_zmx_groups: tuple[float, dict[str, int]] = (0.0, {})
+
+
+def zmx_session(command: list[str]) -> str:
+    """['zmx', 'attach', '--labels', 'role=x', 'dev', 'vim'] -> 'dev'."""
+    if len(command) < 3 or os.path.basename(command[0]) != "zmx":
+        return ""
+    if command[1] not in ("attach", "a"):
+        return ""
+    args = command[2:]
+    if args[0] == "--labels":
+        args = args[2:]
+    elif args[0].startswith("--labels="):
+        args = args[1:]
+    return args[0] if args else ""
+
+
+def zmx_groups() -> dict[str, int]:
+    """Map each local zmx session to its terminal's foreground process group."""
+    global _zmx_groups
+    if time.monotonic() - _zmx_groups[0] < 1:
+        return _zmx_groups[1]
+    groups: dict[str, int] = {}
+    try:
+        listing = subprocess.run(
+            ["zmx", "list"], capture_output=True, text=True, timeout=1
+        ).stdout
+        names = {}
+        for line in listing.splitlines():
+            fields = dict(
+                f.split("=", 1) for f in line.strip(" →").split("\t") if "=" in f
+            )
+            if fields.get("pid", "").isdigit():
+                names[fields["pid"]] = fields.get("name", "")
+        if names:
+            output = subprocess.run(
+                ["ps", "-o", "pid=,tpgid=", "-p", ",".join(names)],
+                capture_output=True,
+                text=True,
+                timeout=1,
+            ).stdout
+            for line in output.splitlines():
+                pid, group = line.split()
+                if pid in names and int(group) > 0:
+                    groups[names[pid]] = int(group)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        groups = {}
+    _zmx_groups = (time.monotonic(), groups)
+    return groups
+
+
+def zmx_processes(name: str) -> list[dict]:
+    """Foreground processes inside a local zmx session, like kitty's own."""
+    from kitty.child import cmdline_of_pid, processes_in_group
+
+    group = zmx_groups().get(name)
+    processes = []
+    for pid in processes_in_group(group) if group else ():
+        try:
+            processes.append({"pid": pid, "cmdline": cmdline_of_pid(pid)})
+        except Exception:
+            continue  # The process exited after the group scan.
+    return processes
+
+
 def describe(
     raw: str, kitty_pid: int, window_id: int, commands: list[list[str]]
 ) -> tuple[str, str]:
@@ -516,6 +581,11 @@ def window_status(window) -> tuple[str, str]:
     prev = process_data_cache.start_caching()
     try:
         processes = window.child.foreground_processes
+        session = next(
+            (s for s in (zmx_session(p["cmdline"]) for p in processes) if s), ""
+        )
+        if session:
+            processes = zmx_processes(session)
     finally:
         process_data_cache.stop_caching(prev)
     for process in processes:
