@@ -454,7 +454,7 @@ def zmx_groups() -> dict[str, int]:
                 if pid in names and int(group) > 0:
                     groups[names[pid]] = int(group)
     except (OSError, ValueError, subprocess.SubprocessError):
-        groups = {}
+        groups = _zmx_groups[1]  # Keep the last result so one failure does not clear windows.
     _zmx_groups = (time.monotonic(), groups)
     return groups
 
