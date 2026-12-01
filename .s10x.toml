@@ -1,0 +1,13 @@
+# s10x settings for this repo. Every key is optional; remove the # to use one.
+
+# [build]
+# # A command build runs in the issue's worktree before each review.
+# lint = "npm run lint"
+
+# [ship]
+# # Workflow files under .github/workflows/ that ship triggers, each with workflow_dispatch.
+# release = "release.yml"
+# deploy = "deploy.yml"
+# rollback = "rollback.yml"
+# # A read-only command ship runs after deploying.
+# smoke = "curl --fail --silent https://example.com/healthz"
