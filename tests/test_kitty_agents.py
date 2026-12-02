@@ -202,6 +202,7 @@ print('enabled' if enabled else 'disabled')
             return subprocess.CompletedProcess(command, 0, '  100   150\n  200   200\n  300    -1\n', '')
         groups = {150: [151, 152], 200: [200]}
         with patch.object(status, '_zmx_groups', (0.0, {})), patch('subprocess.run', side_effect=run) as ran, \
+             patch('kitty.utils.which', return_value='zmx'), \
              patch('kitty.child.processes_in_group', side_effect=lambda group: groups.get(group, [])), \
              patch('kitty.child.cmdline_of_pid', side_effect=lambda pid: ['claude'] if pid == 151 else ['tail', str(pid)]):
             self.assertEqual(status.zmx_processes('S'), [{'pid': 151, 'cmdline': ['claude']},
@@ -209,8 +210,24 @@ print('enabled' if enabled else 'disabled')
             self.assertEqual(status.zmx_processes('T'), [{'pid': 200, 'cmdline': ['tail', '200']}])
             self.assertEqual(status.zmx_processes('U'), [])
             self.assertEqual(ran.call_count, 2)
-        with patch.object(status, '_zmx_groups', (0.0, {})), patch('subprocess.run', side_effect=FileNotFoundError('zmx')):
+        with patch.object(status, '_zmx_groups', (0.0, {})), patch('kitty.utils.which', return_value=None), \
+             patch('subprocess.run', side_effect=FileNotFoundError('zmx')):
             self.assertEqual(status.zmx_processes('S'), [])
+
+    def test_zmx_groups_finds_executable_outside_gui_path(self):
+        executable = '/shell/bin/zmx'
+        def run(command, **kwargs):
+            if command == ['zmx', 'list']:
+                raise FileNotFoundError('zmx')
+            if command == [executable, 'list']:
+                return subprocess.CompletedProcess(command, 0, '  name=S\tpid=100\tclients=1\n', '')
+            self.assertEqual(command, ['ps', '-o', 'pid=,tpgid=', '-p', '100'])
+            return subprocess.CompletedProcess(command, 0, '  100   150\n', '')
+
+        with patch.dict(os.environ, {'PATH': '/usr/bin:/bin'}), \
+             patch('kitty.utils.which', return_value=executable), \
+             patch.object(status, '_zmx_groups', (0.0, {})), patch('subprocess.run', side_effect=run):
+            self.assertEqual(status.zmx_groups(), {'S': 150})
 
     def test_existing_agent_window_is_detected_without_hooks(self):
         import renderer as tab_bar

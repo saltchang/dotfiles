@@ -427,13 +427,15 @@ def zmx_session(command: list[str]) -> str:
 
 def zmx_groups() -> dict[str, int]:
     """Map each local zmx session to its terminal's foreground process group."""
+    from kitty.utils import which
+
     global _zmx_groups
     if time.monotonic() - _zmx_groups[0] < 1:
         return _zmx_groups[1]
     groups: dict[str, int] = {}
     try:
         listing = subprocess.run(
-            ["zmx", "list"], capture_output=True, text=True, timeout=1
+            [which("zmx") or "zmx", "list"], capture_output=True, text=True, timeout=1
         ).stdout
         names = {}
         for line in listing.splitlines():
