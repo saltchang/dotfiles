@@ -130,6 +130,88 @@ print('enabled' if enabled else 'disabled')
                 window.child.foreground_processes = [{'pid': 420, 'cmdline': command}]
                 self.assertEqual(status.window_status(window), (agent, 'unknown' if agent else 'shell'))
 
+    def test_zmx_session_agents_follow_attached_windows(self):
+        from agent_picker import rows_for_windows
+        sessions = {'S': [{'pid': 77, 'cmdline': ['/opt/bin/codex']}], 'T': [{'pid': 78, 'cmdline': ['-zsh']}]}
+        working = '• Working (12s • esc to interrupt)\n› '
+        first, second, shell = (make_window(i, text=working) for i in (41, 42, 43))
+        first.child.foreground_processes = [{'pid': 1, 'cmdline': ['zmx', 'attach', 'S']}]
+        second.child.foreground_processes = [{'pid': 2, 'cmdline': ['/usr/bin/zmx', 'a', '--labels', 'role=x', 'S', 'zsh']}]
+        shell.child.foreground_processes = [{'pid': 3, 'cmdline': ['zmx', 'attach', 'T']}]
+        with patch.object(status, 'zmx_processes', side_effect=lambda name: sessions.get(name, [])):
+            self.assertEqual(status.window_status(first), ('codex', 'working'))
+            self.assertEqual(status.window_status(second), ('codex', 'working'))
+            self.assertEqual(status.window_status(shell), ('', 'shell'))
+            rows = rows_for_windows([{'id': 1, 'tabs': [{'id': 1, 'title': 'A', 'windows': [
+                {'id': w.id, 'title': '', 'user_vars': w.user_vars, 'foreground_processes': w.child.foreground_processes}
+                for w in (first, second, shell)
+            ]}]}], os.getpid())
+            self.assertEqual([(r['window_id'], r['status']) for r in rows], [(41, 'working'), (42, 'working')])
+            first.child.foreground_processes = [{'pid': 1, 'cmdline': ['-zsh']}]
+            self.assertEqual(status.window_status(first), ('', 'shell'))
+            self.assertNotIn(status.STATE_VAR, first.user_vars)
+            self.assertEqual(status.window_status(second), ('codex', 'working'))
+
+    def test_zmx_hooks_follow_the_attached_windows_not_the_creating_window(self):
+        from io import StringIO
+        sessions = {'S': [{'pid': 77, 'cmdline': ['claude']}]}
+        # Window 41 created S, then detached and runs another Claude directly.
+        direct, later, other = (make_window(i) for i in (41, 42, 43))
+        direct.child.foreground_processes = [{'pid': 410, 'cmdline': ['codex']}]
+        later.child.foreground_processes = [{'pid': 2, 'cmdline': ['zmx', 'attach', 'S']}]
+        other.child.foreground_processes = [{'pid': 3, 'cmdline': ['zmx', 'a', 'S']}]
+        status.on_set_user_var(None, direct, {'key': status.EVENT_VAR, 'value': json.dumps(event('PermissionRequest', 41))})
+        with tempfile.TemporaryDirectory() as runtime:
+            def hook(name, env, **fields):
+                payload = status.HookInput(hook_event_name=name, session_id='zmx', **fields)
+                with patch.dict(os.environ, {'XDG_RUNTIME_DIR': runtime, **env}, clear=True), \
+                     patch('sys.stdin', StringIO(json.dumps(payload))), patch('sys.stdout', new_callable=StringIO) as out, \
+                     patch('subprocess.run') as remote:
+                    status.hook_main('claude')
+                remote.assert_not_called()
+                self.assertEqual(json.loads(out.getvalue()), {})
+            created_in_kitty = {'ZMX_SESSION': 'S', 'KITTY_AGENT_STATUS': '1', 'KITTY_PID': str(os.getpid()),
+                                'KITTY_WINDOW_ID': '41', 'KITTY_LISTEN_ON': 'unix:/tmp/kitty-test'}
+            created_outside = {'ZMX_SESSION': 'S'}
+            with patch.object(status, 'zmx_processes', side_effect=lambda name: sessions.get(name, [])), \
+                 patch.dict(os.environ, {'XDG_RUNTIME_DIR': runtime}):
+                for env in (created_in_kitty, created_outside):
+                    with self.subTest(env=sorted(env)):
+                        hook('SessionStart', env, source='startup')
+                        hook('UserPromptSubmit', env)
+                        self.assertEqual(status.window_status(later), ('claude', 'working'))
+                        hook('PermissionRequest', env, tool_name='Bash')
+                        self.assertEqual(status.window_status(later), ('claude', 'waiting'))
+                        self.assertEqual(status.window_status(other), ('claude', 'waiting'))
+                        hook('Stop', env)
+                        self.assertEqual(status.window_status(later), ('claude', 'done'))
+                        self.assertEqual(status.window_status(other), ('claude', 'done'))
+                        self.assertEqual(status.window_status(direct), ('codex', 'waiting'))
+            self.assertEqual(oct(os.stat(os.path.join(runtime, f'kitty-agent-status-{os.getuid()}')).st_mode & 0o777), '0o700')
+        self.assertEqual(status.zmx_state_path('a/b'), '')
+
+    def test_zmx_processes_come_from_the_session_terminal_foreground(self):
+        listing = ('  name=S\tpid=100\tclients=1\tcmd=zsh\n'
+                   '→ name=T\tpid=200\tclients=0\n'
+                   '  name=U\tpid=300\tclients=0\n')
+        def run(command, **kwargs):
+            if command[:2] == ['zmx', 'list']:
+                return subprocess.CompletedProcess(command, 0, listing, '')
+            self.assertEqual(command[:4], ['ps', '-o', 'pid=,tpgid=', '-p'])
+            self.assertEqual(sorted(command[4].split(',')), ['100', '200', '300'])
+            return subprocess.CompletedProcess(command, 0, '  100   150\n  200   200\n  300    -1\n', '')
+        groups = {150: [151, 152], 200: [200]}
+        with patch.object(status, '_zmx_groups', (0.0, {})), patch('subprocess.run', side_effect=run) as ran, \
+             patch('kitty.child.processes_in_group', side_effect=lambda group: groups.get(group, [])), \
+             patch('kitty.child.cmdline_of_pid', side_effect=lambda pid: ['claude'] if pid == 151 else ['tail', str(pid)]):
+            self.assertEqual(status.zmx_processes('S'), [{'pid': 151, 'cmdline': ['claude']},
+                                                         {'pid': 152, 'cmdline': ['tail', '152']}])
+            self.assertEqual(status.zmx_processes('T'), [{'pid': 200, 'cmdline': ['tail', '200']}])
+            self.assertEqual(status.zmx_processes('U'), [])
+            self.assertEqual(ran.call_count, 2)
+        with patch.object(status, '_zmx_groups', (0.0, {})), patch('subprocess.run', side_effect=FileNotFoundError('zmx')):
+            self.assertEqual(status.zmx_processes('S'), [])
+
     def test_existing_agent_window_is_detected_without_hooks(self):
         import renderer as tab_bar
         for width in (80, 20):
@@ -1055,6 +1137,7 @@ print('enabled' if enabled else 'disabled')
              patch('sys.stdin', StringIO(json.dumps(payload))), patch('sys.stdout', new_callable=StringIO) as output, \
              patch('builtins.open', side_effect=OSError('no controlling terminal')), \
              patch('subprocess.run', side_effect=deliver) as run:
+            os.environ.pop('ZMX_SESSION', None)
             status.hook_main('claude')
         run.assert_called_once()
         self.assertEqual(json.loads(output.getvalue()), {})
@@ -1067,6 +1150,7 @@ print('enabled' if enabled else 'disabled')
         code = f'import runpy; runpy.run_path({script!r}, run_name="__main__")'
         child, fd = pty.fork()
         if child == 0:
+            os.environ.pop('ZMX_SESSION', None)
             os.environ['KITTY_AGENT_STATUS'] = '1'
             os.environ['KITTY_PID'] = '123'
             os.environ['KITTY_WINDOW_ID'] = '456'
