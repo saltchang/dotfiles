@@ -1,0 +1,340 @@
+#!/bin/bash
+# Manage Claude Code sessions as zmx sessions, so they survive SSH disconnects
+# (each one is also reachable from claude.ai/code through Remote Control).
+#
+#   claude-zmx new <name> [dir] [task...]   start Claude in a new session (default dir: $PWD)
+#   claude-zmx resume <name> <dir> <id>     resume an earlier conversation (id or name) in a new session
+#   claude-zmx ls                           list sessions with state and memory
+#   claude-zmx peek <name> [lines]          print the session's screen (default 40 lines)
+#   claude-zmx send <name> <text...>        type text into the session and press Enter
+#   claude-zmx trust <name>                 answer "Yes" to the folder trust prompt
+#   claude-zmx close <name> [--force]       /exit the session (--force kills it)
+#   claude-zmx attach <name>                attach this terminal (detach: ctrl+\)
+#
+# Env: CLAUDE_ZMX_PROFILE (work|personal, default: work),
+#      CLAUDE_ZMX_MIN_AVAIL_MB (default: 1500; new/resume refuse to start below it, 0 disables).
+#
+# Each Claude uses 400 MB or more, so new/resume check available memory first.
+# Linux only: it needs setsid, util-linux script and /proc.
+
+GREEN="\033[0;32m"
+WARNING="\033[0;33m"
+ERROR="\033[0;31m"
+NC="\033[0m"
+
+PROFILE="${CLAUDE_ZMX_PROFILE:-work}"
+START_TIMEOUT=30
+MIN_AVAIL_MB="${CLAUDE_ZMX_MIN_AVAIL_MB:-1500}"
+# Sessions this script starts carry this label, so `ls` skips other zmx sessions.
+LABEL="role=claude"
+ROWS=50
+COLS=200
+
+die() {
+    printf '%b%s%b\n' "$ERROR" "$1" "$NC" >&2
+    exit 1
+}
+
+info() {
+    printf '%b%s%b\n' "$1" "$2" "$NC"
+}
+
+usage() {
+    sed -n '2,/^$/s/^# \{0,1\}//p' "$0" >&2
+    exit 1
+}
+
+# name<TAB>pid of every live Claude session (ended ones are skipped).
+sessions() {
+    zmx list 2>/dev/null | awk -F'\t' -v label="$LABEL" '
+        index($0, label) && !index($0, "ended=") {
+            name = ""; pid = ""
+            for (i = 1; i <= NF; i++) {
+                sub(/^[^a-z]+/, "", $i)  # the current session is prefixed with "→ "
+                if ($i ~ /^name=/) name = substr($i, 6)
+                if ($i ~ /^pid=/) pid = substr($i, 5)
+            }
+            print name "\t" pid
+        }'
+}
+
+has_session() {
+    sessions | cut -f1 | grep -qx -- "$1"
+}
+
+pid_of() {
+    sessions | awk -F'\t' -v n="$1" '$1 == n { print $2 }'
+}
+
+require_session() {
+    [ -n "$1" ] || usage
+    has_session "$1" || die "No Claude session '$1' (see: claude-zmx ls)"
+}
+
+# Active screen; with "all", the scrollback too.
+screen() {
+    if [ "$2" = all ]; then
+        zmx history "$1" 2>/dev/null
+    else
+        zmx history --screen "$1" 2>/dev/null
+    fi
+}
+
+# trust | busy | ready | starting, judged from what the Claude TUI shows.
+state() {
+    local text
+    text=$(screen "$1")
+    if grep -q 'trust this folder' <<<"$text"; then
+        echo trust
+    elif grep -q 'esc to interrupt' <<<"$text"; then
+        echo busy
+    elif grep -qE 'bypass permissions|for shortcuts|shift\+tab to cycle' <<<"$text"; then
+        echo ready
+    else
+        echo starting
+    fi
+}
+
+# Resident memory (MB) of the whole process tree under a pid.
+tree_mb() {
+    ps -eo pid=,ppid=,rss= | awk -v root="$1" '
+        { parent[$1] = $2; rss[$1] = $3 }
+        END {
+            for (p in rss) {
+                for (q = p; q != "" && q != 0; q = parent[q]) if (q == root) { sum += rss[p]; break }
+            }
+            printf "%d", sum / 1024
+        }'
+}
+
+# Working directory of the Claude process under a session (falls back to the session's own).
+session_dir() {
+    local pid="$1" child
+    child=$(pgrep -P "$pid" -x claude | head -1)
+    readlink "/proc/${child:-$pid}/cwd" 2>/dev/null
+}
+
+# Print the repo settings that would run automatically once the folder is trusted.
+show_autorun_config() {
+    local dir="$1" f found=""
+    for f in "$dir/.claude/settings.json" "$dir/.claude/settings.local.json" "$dir/.mcp.json"; do
+        [ -f "$f" ] || continue
+        found=1
+        printf '  %s\n' "${f#"$dir"/}"
+        grep -nE '"(hooks|mcpServers|command|env|apiKeyHelper|statusLine)"' "$f" | sed 's/^/      /'
+    done
+    [ -n "$found" ] || printf '  (no .claude/settings*.json or .mcp.json: nothing runs automatically)\n'
+}
+
+# Wait for a freshly started or trusted session to settle, then report on it.
+wait_ready() {
+    local name="$1" i s
+    for ((i = 0; i < START_TIMEOUT * 2; i++)); do
+        has_session "$name" || die "Session '$name' exited during startup."
+        s=$(state "$name")
+        case "$s" in
+        ready | busy)
+            # The header shows "/rc connecting…" while starting up, then "/rc active" (older versions)
+            # or just "/rc" (v2.1.296+) once connected.
+            local header
+            header=$(screen "$name" all | grep -m1 -E '· /rc')
+            if grep -q 'connecting' <<<"$header"; then
+                sleep 0.5
+                continue
+            fi
+            # Input sent right after the prompt first appears can be dropped, so give the TUI a moment.
+            sleep 2
+            if [ -n "$header" ]; then
+                info "$GREEN" "$name is $s (Remote Control connected)."
+            else
+                # A resumed conversation redraws its transcript instead of the header, so the marker is gone.
+                info "$WARNING" "$name is $s; Remote Control status is not shown (check: claude-zmx send $name /rc, then Esc)."
+            fi
+            return 0
+            ;;
+        trust)
+            info "$WARNING" "$name is waiting at the folder trust prompt. Settings that would run automatically:"
+            show_autorun_config "$(session_dir "$(pid_of "$name")")"
+            printf '%s\n' "If that's fine: claude-zmx trust $name   (or: claude-zmx close $name --force)"
+            return 2
+            ;;
+        esac
+        sleep 0.5
+    done
+    info "$WARNING" "$name did not become ready within ${START_TIMEOUT}s; check with: claude-zmx peek $name"
+    return 1
+}
+
+avail_mb() {
+    awk '/^MemAvailable:/ { printf "%d", $2 / 1024 }' /proc/meminfo
+}
+
+# Refuse to start another Claude (~400MB+) when memory is already low.
+check_memory() {
+    local avail
+    avail=$(avail_mb)
+    [ "$avail" -ge "$MIN_AVAIL_MB" ] && return
+    printf '%bOnly %s MB available (minimum %s MB). Largest users:%b\n' "$ERROR" "$avail" "$MIN_AVAIL_MB" "$NC" >&2
+    ps -eo rss=,comm= --sort=-rss | head -5 | awk '{ printf "  %6d MB  %s\n", $1 / 1024, $2 }' >&2
+    df -m --output=used,target /tmp | awk 'NR == 2 { printf "  %6d MB  files in /tmp (tmpfs)\n", $1 }' >&2
+    die "Free memory first, or override with CLAUDE_ZMX_MIN_AVAIL_MB=0 if you are sure."
+}
+
+# start_session <name> <dir> <claude args...>
+start_session() {
+    local name="$1" dir="$2"
+    shift 2
+
+    [[ "$name" =~ ^[A-Za-z0-9_-]+$ ]] || die "Session names may only use letters, digits, - and _"
+    zmx list --short 2>/dev/null | grep -qx -- "$name" && die "zmx session '$name' already exists."
+    [ -d "$dir" ] || die "No such directory: $dir"
+    dir=$(cd "$dir" && pwd -P)
+    case "$PROFILE" in work | personal) ;; *) die "CLAUDE_ZMX_PROFILE must be work or personal" ;; esac
+    check_memory
+
+    # The profile functions live in .zshrc, hence an interactive zsh.
+    local claude_cmd="claude-$PROFILE" arg
+    for arg in "$@"; do claude_cmd+=" $(printf '%q' "$arg")"; done
+
+    # zmx only creates sessions from an attaching client, so attach through a throwaway pty
+    # (script) sized like a roomy terminal, then drop that client once the session exists.
+    local attach_cmd
+    attach_cmd="stty rows $ROWS cols $COLS; exec zmx attach --labels $(printf '%q' "$LABEL profile=$PROFILE") $(printf '%q' "$name") zsh -ic $(printf '%q' "$claude_cmd")"
+    # The session inherits this environment, so drop what marks a caller Claude (its child-session
+    # marker turns off transcript saving) and any tmux it runs in.
+    (
+        cd "$dir" || exit
+        unset $(compgen -e | grep -E '^(CLAUDECODE|CLAUDE_CODE_.*|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CONFIG_DIR|TMUX|TMUX_PANE|ZMX_SESSION)$')
+        setsid script -qfc "$attach_cmd" /dev/null </dev/null >/dev/null 2>&1 &
+    )
+    local i
+    for ((i = 0; i < 20; i++)); do
+        has_session "$name" && break
+        sleep 0.25
+    done
+    has_session "$name" || die "zmx session '$name' did not start."
+    pkill -f "^script -qfc stty rows $ROWS cols $COLS; exec zmx attach .* $name zsh -ic " 2>/dev/null
+
+    printf 'Started %s (%s profile) in %s\n' "$name" "$PROFILE" "$dir"
+    wait_ready "$name"
+}
+
+cmd_new() {
+    local name="$1" dir="${2:-$PWD}"
+    [ -n "$name" ] || usage
+    shift $(($# < 2 ? $# : 2))
+    if [ $# -gt 0 ]; then
+        start_session "$name" "$dir" -n "$name" "$*"
+    else
+        start_session "$name" "$dir" -n "$name"
+    fi
+}
+
+# --resume only finds conversations of the same profile started in the same directory.
+cmd_resume() {
+    [ $# -eq 3 ] || die "Usage: claude-zmx resume <name> <dir> <session id or name>"
+    start_session "$1" "$2" --resume "$3" -n "$1"
+}
+
+cmd_ls() {
+    local list
+    list=$(sessions)
+    if [ -z "$list" ]; then
+        printf 'No Claude zmx sessions.\n'
+    else
+        printf '%-24s %-9s %7s  %s\n' NAME STATE MEM DIR
+        local name pid dir mark
+        while IFS=$'\t' read -r name pid; do
+            mark=""
+            [ "$name" = "$ZMX_SESSION" ] && mark=" (this session)"
+            dir=$(session_dir "$pid")
+            printf '%-24s %-9s %5sMB  %s%s\n' "$name" "$(state "$name")" "$(tree_mb "$pid")" "${dir/#$HOME/\~}" "$mark"
+        done <<<"$list"
+    fi
+    free -m | awk '/^Mem:/ { printf "\nHost memory: %d MB available of %d MB", $7, $2 }'
+    df -m --output=used /tmp | awk 'NR == 2 { printf " (/tmp tmpfs holds %d MB)\n", $1 }'
+}
+
+cmd_peek() {
+    require_session "$1"
+    # The TUI pads the screen with blank lines; drop them so the tail is real content.
+    screen "$1" all | grep -v '^[[:space:]]*$' | tail -n "${2:-40}"
+}
+
+cmd_send() {
+    local name="$1"
+    require_session "$name"
+    shift
+    [ $# -gt 0 ] || die "Usage: claude-zmx send <name> <text...>"
+    [ "$(state "$name")" = trust ] && die "$name is at the trust prompt; use: claude-zmx trust $name"
+    zmx send "$name" "$*"
+    sleep 0.2
+    zmx send "$name" $'\r'
+}
+
+cmd_trust() {
+    require_session "$1"
+    [ "$(state "$1")" = trust ] || die "$1 is not at the folder trust prompt."
+    # Options: "No, exit" (selected) / "Yes, I trust this folder".
+    zmx send "$1" $'\e[B'
+    sleep 0.3
+    screen "$1" | grep -q '❯ Yes, I trust this folder' || die "Could not select 'Yes' on the trust prompt; check with: claude-zmx peek $1"
+    zmx send "$1" $'\r'
+    # The screen still shows the prompt for a moment after Enter; wait it out so wait_ready doesn't report it again.
+    local i
+    for ((i = 0; i < 10; i++)); do
+        [ "$(state "$1")" = trust ] || break
+        sleep 0.5
+    done
+    wait_ready "$1"
+}
+
+cmd_close() {
+    local name="$1" force="$2"
+    require_session "$name"
+    [ "$name" = "$ZMX_SESSION" ] && die "Refusing to close the session this command runs in."
+    if [ "$force" = --force ]; then
+        zmx kill "$name" >/dev/null
+        info "$GREEN" "Killed $name."
+        return
+    fi
+    [ -n "$force" ] && die "Unknown option: $force"
+    case "$(state "$name")" in
+    busy) die "$name is working; wait, interrupt it (claude-zmx peek/send), or use --force." ;;
+    trust) die "$name is at the trust prompt; use --force to close it." ;;
+    esac
+    zmx send "$name" "/exit"
+    sleep 0.2
+    zmx send "$name" $'\r'
+    local i
+    for ((i = 0; i < 30; i++)); do
+        has_session "$name" || {
+            info "$GREEN" "Closed $name."
+            return
+        }
+        sleep 0.5
+    done
+    die "$name is still open; check with: claude-zmx peek $name (or use --force)"
+}
+
+cmd_attach() {
+    require_session "$1"
+    exec zmx attach "$1"
+}
+
+[ "$(uname)" = Linux ] || die "claude-zmx supports Linux only."
+command -v zmx >/dev/null || die "zmx is not installed (./setup-terminal.sh --zmx)."
+
+cmd="$1"
+[ $# -gt 0 ] && shift
+case "$cmd" in
+new) cmd_new "$@" ;;
+resume) cmd_resume "$@" ;;
+ls | list) cmd_ls ;;
+peek) cmd_peek "$@" ;;
+send) cmd_send "$@" ;;
+trust) cmd_trust "$@" ;;
+close) cmd_close "$@" ;;
+attach | a) cmd_attach "$@" ;;
+*) usage ;;
+esac

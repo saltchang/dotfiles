@@ -86,6 +86,15 @@ if [ -z "$USE_KITTY" ]; then
 fi
 # ==================================================================================================
 
+# ===> Prompt User for installing zmx ==============================================================
+printf '\n%s\n%s' "Do you want to install zmx (https://zmx.sh) to keep terminal sessions alive? (y/n, default: y):" "> "
+read -r USE_ZMX </dev/tty
+
+if [ -z "$USE_ZMX" ]; then
+    USE_ZMX="y"
+fi
+# ==================================================================================================
+
 # ===> Prompt User for setup Neovim config =========================================================
 printf '\n%s\n%s' "Do you want to setup Neovim (https://neovim.io) config? (y/n, default: y):" "> "
 read -r USE_NVIM </dev/tty
@@ -222,6 +231,11 @@ SETUP_TERMINAL_ARGS=()
 if [ "$USE_KITTY" = "y" ]; then
     printf '%s\n' "Use Kitty as terminal..."
     SETUP_TERMINAL_ARGS+=("--kitty")
+fi
+
+if [ "$USE_ZMX" = "y" ]; then
+    printf '%s\n' "Use zmx for terminal sessions..."
+    SETUP_TERMINAL_ARGS+=("--zmx")
 fi
 
 SETUP_EDITOR_ARGS=()
