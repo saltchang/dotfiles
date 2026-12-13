@@ -8,6 +8,22 @@ Usage:
 update_git
 ```
 
+## claude-zmx (Linux)
+
+Run Claude Code sessions inside [zmx](https://zmx.sh) sessions, so they survive SSH disconnects and stay reachable from claude.ai/code through Remote Control. Each session starts with the `claude-work` or `claude-personal` function from `.zshrc`.
+
+Requires: `zmx` (`./setup-terminal.sh --zmx`), `zsh`, util-linux (`setsid`, `script`).
+
+```bash
+claude-zmx new <name> [dir] [task...]   # start Claude in a new session (work profile)
+CLAUDE_ZMX_PROFILE=personal claude-zmx new <name> [dir]
+claude-zmx ls                           # sessions with state and memory
+claude-zmx peek <name>                  # print the session's screen
+claude-zmx attach <name>                # attach (detach: ctrl+\)
+```
+
+Run `claude-zmx` without arguments for every command.
+
 ## Screenshot (Hyprland)
 
 Capture a region or the focused output, auto-save under `~/Pictures/Screenshots`, and edit in [satty](https://github.com/gabm/satty). In satty's toolbar, **Copy** saves the edits and puts the file on the clipboard as both the image and its *path* (via `wl-copy-image-path`), so `Ctrl+V` pastes the image into LINE / browsers and the path into terminal apps (e.g. Claude Code CLI), **Save** (`Ctrl+S`) overwrites the auto-saved file, and **Save as** (`Ctrl+Shift+S`) opens a file chooser.
