@@ -41,6 +41,14 @@ hl.window_rule({
     workspace = "special:fun silent",
 })
 
+-- Wine shows the tray icons of Windows apps in its own small window because
+-- Hyprland has no XEmbed tray. Move that window to a special workspace that is never opened.
+hl.window_rule({
+    name = "hide-wine-tray",
+    match = { class = "^(explorer\\.exe)$", title = "^$", xwayland = true },
+    workspace = "special:wine-tray silent",
+})
+
 -- Steam Big Picture goes to the streaming workspace instead. This has to come
 -- after steam-to-fun: Big Picture matches both rules and the last match wins.
 hl.window_rule({
