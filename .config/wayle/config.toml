@@ -59,6 +59,9 @@ engine-enabled = false
 
 [modules.dashboard]
 icon-color = "#3797d3"
+dropdown-logout-command = "~/.config/wayle/scripts/confirm.py system-log-out-symbolic 登出 loginctl terminate-session $XDG_SESSION_ID"
+dropdown-reboot-command = "~/.config/wayle/scripts/confirm.py system-reboot-symbolic 重新開機 systemctl reboot"
+dropdown-poweroff-command = "~/.config/wayle/scripts/confirm.py system-shutdown-symbolic 關機 systemctl poweroff"
 
 [modules.hyprland-workspaces]
 min-workspace-count = 1

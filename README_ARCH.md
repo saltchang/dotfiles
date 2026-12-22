@@ -46,6 +46,7 @@ paru -S hyprland
 paru -S ly                         # Display manager
 paru -S wayle-bin                  # Status bar & notification
 paru -S pacman-contrib             # checkupdates (wayle updates module)
+paru -S python-gobject             # GTK bindings (wayle power confirm dialog)
 paru -S hyprpolkitagent            # Authentication agent
 paru -S xdg-desktop-portal-hyprland # Desktop portal (screenshots, screen sharing)
 paru -S xdg-desktop-portal-gtk     # Portal fallback (file pickers)
