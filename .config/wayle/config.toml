@@ -148,7 +148,7 @@ on-action = "~/.config/wayle/scripts/updates_count.sh"
 [[modules.custom]]
 id = "fcitx"
 command = "~/.config/wayle/scripts/fcitx_status.sh"
-interval-ms = 200
+interval-ms = 2000
 icon-show = false
 label-color = "#a6e3a1"
 button-bg-color = "#011520"
