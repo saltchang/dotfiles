@@ -18,7 +18,11 @@ hl.on("hyprland.start", function()
 
     -- elephant: backend service for the walker launcher (apps + calc + menus providers).
     -- Run via its systemd unit (Restart=on-failure); graphical-session.target never activates here, so start it explicitly.
-    hl.exec_cmd("systemctl --user start elephant")
+    -- Import the input method variables first: apps launched from walker inherit elephant's environment,
+    -- and XWayland/Wine apps (LINE) cannot reach fcitx5 without XMODIFIERS.
+    hl.exec_cmd(
+        "systemctl --user import-environment XMODIFIERS QT_IM_MODULE SDL_IM_MODULE; systemctl --user start elephant"
+    )
 
     -- walker service: keeps GTK warm so opening the menu is instant instead of ~1s cold start
     hl.exec_cmd("walker --gapplication-service")
