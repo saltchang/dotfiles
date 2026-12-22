@@ -79,10 +79,6 @@ If you are using Arch, see the [README_ARCH.md](./README_ARCH.md) about the depe
 
 ![Tower](./.config/walker/themes/salty/Tower.jpg)
 
-- `.config/hyprpanel/avatar.jpg` (Avatar) - [Bocchi the Rock!](https://bocchi.rocks)
-
-![Avatar](.config/hyprpanel/avatar.jpg)
-
 - `.config/hypr/wallpapers/Spring_of_Power.jpg` (Wallpaper 1) - [@joanne](https://x.com/_joannetran)
 
 ![Wallpaper 1](.config/hypr/wallpapers/Spring_of_Power.jpg)

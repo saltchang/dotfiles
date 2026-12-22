@@ -584,11 +584,6 @@ case $OS_NAME in
             alias paru='env PATH=/usr/bin:$PATH paru'
         fi
 
-        if command -v hyprpanel &>/dev/null; then
-            # use system python path for hyprpanel
-            alias hyprpanel='env PATH=/usr/bin:$PATH hyprpanel'
-        fi
-
         case $DISTRO_NAME in
             "$RHEL") ;;
             *)

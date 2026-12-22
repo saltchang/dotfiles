@@ -1,0 +1,153 @@
+# Reference: https://wayle.app/config/
+# The settings GUI and `wayle config set` write to runtime.toml, which overrides this file.
+
+[general]
+font-sans = "JetBrainsMono Nerd Font Mono"
+font-mono = "JetBrainsMono Nerd Font Mono"
+
+[styling]
+rounding = "md"
+
+[styling.palette]
+bg = "#00070b"
+surface = "#011420"
+elevated = "#0a2433"
+fg = "#99c1f1"
+fg-muted = "#9a9996"
+primary = "#f5c2e7"
+red = "#eba0ac"
+yellow = "#f9e2af"
+green = "#a6e3a1"
+blue = "#3797d3"
+
+[bar]
+location = "bottom"
+scale = 0.85
+background-opacity = 0
+inset-edge = 0.0
+inset-ends = 0.5
+module-gap = 0.5
+button-variant = "basic"
+button-bg-opacity = 90
+button-border-location = "none"
+
+[[bar.layout]]
+monitor = "*"
+left = ["dashboard", "hyprland-workspaces", "window-title"]
+center = ["media"]
+right = [
+    "custom-updates",
+    "notifications",
+    "volume",
+    "microphone",
+    "network",
+    "bluetooth",
+    "weather",
+    "clock",
+    "systray",
+    "custom-fcitx",
+]
+
+[osd]
+position = "top"
+monitor = "DP-3"
+margin = 7.0
+
+# hypr/scripts/wallpaper_slideshow.sh drives awww
+[wallpaper]
+engine-enabled = false
+
+[modules.dashboard]
+icon-color = "#3797d3"
+
+[modules.hyprland-workspaces]
+min-workspace-count = 1
+show-special = false
+active-indicator = "underline"
+active-color = "#f5c2e7"
+occupied-color = "#9a9996"
+container-bg-color = "#011520"
+
+[modules.window-title]
+format = "{{ app | replace('brave-browser', 'brave') | title }}"
+icon-color = "#78d9dd"
+label-color = "#78d8dd"
+button-bg-color = "#011420"
+
+[modules.media]
+format = "{{ title }}"
+label-max-length = 50
+icon-color = "#b4befe"
+label-color = "#b4befe"
+button-bg-color = "#011420"
+
+[modules.notifications]
+popup-position = "bottom-right"
+popup-duration = 12000
+popup-monitor = "DP-3"
+icon-color = "#b4befe"
+label-color = "#b4befe"
+button-bg-color = "#011420"
+
+[modules.volume]
+icon-color = "#eba0ac"
+label-color = "#eba0ac"
+button-bg-color = "#011420"
+
+[modules.microphone]
+label-show = false
+icon-color = "#a6e3a1"
+button-bg-color = "#011420"
+
+[modules.network]
+label-show = false
+icon-color = "#cba6f7"
+button-bg-color = "#011420"
+
+[modules.bluetooth]
+label-show = false
+icon-color = "#89dceb"
+button-bg-color = "#011420"
+
+[modules.weather]
+provider = "open-meteo"
+location = "Taipei"
+units = "metric"
+time-format = "24h"
+icon-color = "#b4befe"
+label-color = "#b4befe"
+button-bg-color = "#011420"
+
+[modules.clock]
+format = "%F %a %T"
+right-click = "brave https://time.is"
+dropdown-show-seconds = true
+icon-color = "#f5c2e7"
+label-color = "#f5c2e7"
+button-bg-color = "#011420"
+
+[modules.systray]
+blacklist = ["spotify-client"]
+button-bg-color = "#011420"
+
+[[modules.custom]]
+id = "updates"
+command = "~/.config/wayle/scripts/updates_count.sh"
+interval-ms = 1440000
+hide-if-empty = true
+icon-name = "ld-package-symbolic"
+icon-color = "#cba6f7"
+label-color = "#cba6f7"
+button-bg-color = "#011420"
+left-click = "kitty -e ~/.config/wayle/scripts/updates_run.sh"
+on-action = "~/.config/wayle/scripts/updates_count.sh"
+
+[[modules.custom]]
+id = "fcitx"
+command = "~/.config/wayle/scripts/fcitx_status.sh"
+interval-ms = 200
+icon-show = false
+label-color = "#a6e3a1"
+button-bg-color = "#011520"
+left-click = "fcitx5-remote -t"
+right-click = "~/.config/wayle/scripts/fcitx_menu.sh"

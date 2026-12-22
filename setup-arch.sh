@@ -28,18 +28,17 @@ fi
 sudo install -Dm644 -t /etc/pacman.d/hooks pacman-hooks/*.hook
 printf '%bPacman hooks installed to /etc/pacman.d/hooks%b\n' "$GREEN" "$NC"
 
-if command -v hyprpanel &>/dev/null; then
+if command -v hyprctl &>/dev/null; then
     sleep 1
     hyprctl reload
 fi
 
-./scripts/setup-config-dir.sh --name=HyprPanel --config-dir=hyprpanel
+./scripts/setup-config-dir.sh --name=Wayle --config-dir=wayle
 
-if command -v hyprpanel &>/dev/null; then
-    sleep 1
-    hyprpanel -q
-    PATH=/usr/bin:$PATH hyprpanel &
-    disown
+if command -v wayle &>/dev/null; then
+    # Download the icons config.toml uses that wayle does not bundle (custom-updates).
+    wayle icons sync
+    wayle panel restart
 fi
 
 ./scripts/setup-config-dir.sh --name=Walker --config-dir=walker

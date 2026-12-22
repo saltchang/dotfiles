@@ -107,7 +107,7 @@ fi
 # Hyprland eco for Arch Linux
 case $DISTRO_NAME in
 "$ARCH")
-    printf '\n%s\n%s' "Do you want to setup hyprland, hyprpanel, walker, and swappy? (y/n, default: y):" "> "
+    printf '\n%s\n%s' "Do you want to setup hyprland, wayle, walker, and swappy? (y/n, default: y):" "> "
     read -r USE_HYPR </dev/tty
 
     if [ -z "$USE_HYPR" ]; then

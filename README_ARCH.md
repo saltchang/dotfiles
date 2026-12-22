@@ -6,7 +6,7 @@
 * Window Manager: `hyprland`
 * Display Manager: `ly`
 * Wallpaper Daemon: `awww`
-* Status Bar & Notification: `hyprpanel`
+* Status Bar & Notification: `wayle`
 * App Launcher: `walker`
 * Terminal: `kitty`
 * File Manager: `thunar`, `yazi`
@@ -44,7 +44,8 @@ makepkg -si
 # Window Manager & Core
 paru -S hyprland
 paru -S ly                         # Display manager
-paru -S ags-hyprpanel-git          # Status bar & notification (the `hyprpanel` AUR release also works)
+paru -S wayle-bin                  # Status bar & notification
+paru -S pacman-contrib             # checkupdates (wayle updates module)
 paru -S hyprpolkitagent            # Authentication agent
 paru -S xdg-desktop-portal-hyprland # Desktop portal (screenshots, screen sharing)
 paru -S xdg-desktop-portal-gtk     # Portal fallback (file pickers)
@@ -55,7 +56,7 @@ paru -S elephant-bin               # Walker backend service
 paru -S elephant-desktopapplications-bin elephant-calc-bin elephant-menus-bin # Walker providers (apps + calc + custom menus)
 paru -S grim                       # Screenshot tool
 paru -S slurp                      # Screen area selector
-paru -S swappy                     # Screenshot editor (hyprpanel dashboard)
+paru -S swappy                     # Screenshot editor
 paru -S satty                      # Screenshot annotator (bin/screenshot, Ctrl+Shift+3/4)
 paru -S hyprpicker                 # Color picker
 paru -S wl-clipboard               # Wayland clipboard (wl-copy, wl-paste)
@@ -80,7 +81,7 @@ paru -S thunar                     # GUI file manager
 paru -S inotify-tools              # File system event monitoring (for waydroid-http-share)
 paru -S imagemagick                # Imagemagick
 paru -S jq                         # JSON processor (bin/screenshot parses hyprctl output)
-paru -S xdg-utils                  # xdg-open (hyprpanel dashboard directory shortcuts)
+paru -S xdg-utils                  # xdg-open
 ```
 
 ### Terminal
@@ -171,8 +172,8 @@ paru -S brave-bin                  # or your preferred browser
 paru -S spotify-launcher
 
 # System monitoring
-paru -S btop                       # System monitor TUI (hyprpanel dashboard, zsh `monitor` alias)
-paru -S fastfetch                  # System info (hyprpanel dashboard)
+paru -S btop                       # System monitor TUI (zsh `monitor` alias)
+paru -S fastfetch                  # System info
 ```
 
 ### NVIDIA (machine-specific)
