@@ -161,6 +161,7 @@ else
 fi
 
 ./scripts/setup-cheat.sh
+./scripts/setup-git-hooks.sh
 
 printf '\n'
 

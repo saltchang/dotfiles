@@ -1,0 +1,23 @@
+#!/bin/sh
+# Scans the commits of each push for secrets. git copies this file into every new clone, through init.templateDir.
+PATH="$PATH:$HOME/.local/bin"
+
+if ! command -v gitleaks >/dev/null; then
+    echo "pre-push: gitleaks is not installed, so this push was blocked. Run scripts/setup-git-hooks.sh in the dotfiles repo." >&2
+    exit 1
+fi
+
+while read -r _ local_id _ _; do
+    # An ID of only zeros deletes the remote ref, so there is nothing to scan.
+    case $local_id in
+    *[!0]*) ;;
+    *) continue ;;
+    esac
+    report=$(gitleaks git --redact --no-banner --no-color --verbose --log-opts="$local_id --not --remotes" . 2>&1)
+    status=$?
+    # gitleaks also exits with 0 when it logs an error, such as when its `git log` failed and it scanned nothing.
+    if [ "$status" -ne 0 ] || printf '%s\n' "$report" | grep -q ' ERR '; then
+        printf '%s\n' "$report" "pre-push: the scan above failed, so this push was blocked." >&2
+        exit 1
+    fi
+done
