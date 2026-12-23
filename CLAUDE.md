@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/saltchang/dotfiles/HEAD/install.sh 
 
 The interactive `install.sh` handles bootstrap-only concerns (package managers, fonts, `jump`, git clone) and then delegates to the following self-contained setup scripts:
 
-1. `setup-dotfiles.sh` - installs zsh if missing, sets zsh as the default shell, and symlinks shell dotfiles from `dotfiles/` to `$HOME`
+1. `setup-dotfiles.sh` - installs zsh if missing, sets zsh as the default shell, symlinks shell dotfiles from `dotfiles/` to `$HOME`, and runs `scripts/setup-git-hooks.sh`, which installs gitleaks (pinned, checked against its sha256) and sets git's `init.templateDir`
 2. `setup-terminal.sh --kitty|--ghostty|--iterm2|--zmx` - terminal configs; each flag also installs the corresponding binary if missing. `--zmx` installs only the zmx binary, pinned to one release and checked against its sha256.
 3. `setup-editor.sh --nvim|--zed` - editor configs
 4. `setup-arch.sh` - Arch-only: hyprland, wayle, walker + elephant (app launcher), swappy, spotify-launcher, and pacman hooks from `pacman-hooks/` (copied into `/etc/pacman.d/hooks/` with sudo, not symlinked: re-run the script after editing a hook, and on every new machine)
@@ -48,6 +48,7 @@ The shared helper `scripts/setup-config-dir.sh --name=<Name> --config-dir=<dir>`
 - **`.config/`** - App config directories, each symlinked independently to `~/.config/`.
 - **`bin/`** - Custom scripts on PATH (e.g., `update_git`).
 - **`scripts/`** - Setup helpers called by the top-level `setup-*.sh` scripts.
+- **`git-template/`** - git copies it into each new clone. Its `pre-push` hook scans the commits of a push with gitleaks. An existing clone gets it with `git init`, which never overwrites a hook that is already there.
 
 ### Shell Stack
 
