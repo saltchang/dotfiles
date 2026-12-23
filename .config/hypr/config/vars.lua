@@ -4,7 +4,7 @@
 return {
     -- Programs
     terminal = "kitty",
-    browser = "brave",
+    browser = "firefox",
     musicPlayer = "spotify-launcher",
     musicPlayerClass = "[Ss]potify", -- "Spotify" under XWayland, "spotify" on native Wayland
     fileManager = "thunar",
