@@ -19,7 +19,8 @@ STATE_VAR = "dotfiles_agent_state"
 PICKER_VAR = "dotfiles_agent_picker"
 FRAME_INTERVAL = 0.2
 LABELS = {
-    "working": ("·✢✳✶✻✽", "Working", 0x77DBF4),
+    # "*" instead of "✳": U+2733 can fall back to a color emoji font and draw as a block.
+    "working": ("·✢*✶✻✽", "Working", 0x77DBF4),
     "background": ("□▣■", "Background running", 0x8BE9FD),
     "reconnecting": ("◐◓◑◒", "Reconnecting", 0xFFB86C),
     "waiting": ("!!  ", "Action Required", 0xBD93F9),
