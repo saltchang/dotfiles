@@ -85,6 +85,7 @@ esac
     # =========================[ Line #2 ]=========================
     newline
     vcs
+    vcs_sha256
     in_git_worktree
     # =========================[ Line #3 ]=========================
     newline
@@ -336,6 +337,55 @@ esac
   typeset -g POWERLEVEL9K_VCS_CONTENT_EXPANSION='${$((my_git_formatter()))+${my_git_format}}'
   typeset -g POWERLEVEL9K_VCS_{STAGED,UNSTAGED,UNTRACKED,CONFLICTED,COMMITS_AHEAD,COMMITS_BEHIND}_MAX_NUM=-1
   typeset -g POWERLEVEL9K_VCS_BACKENDS=(git)
+
+  # gitstatusd cannot open SHA-256 repos, so the vcs segment stays empty there. Ask git instead.
+  # shortcut: no merge/rebase action, tag or wip marker, drop this segment once gitstatusd supports SHA-256.
+  function prompt_vcs_sha256() {
+    emulate -L zsh -o extended_glob
+    [[ $(git rev-parse --show-object-format 2>/dev/null) == sha256 ]] || return 0
+
+    local out
+    out=$(GIT_OPTIONAL_LOCKS=0 git status --porcelain=v2 --branch --show-stash 2>/dev/null) || return 0
+
+    # my_git_formatter reads these; locals keep gitstatus' own values intact.
+    local P9K_CONTENT= my_git_format=
+    local -h VCS_STATUS_{LOCAL_BRANCH,REMOTE_BRANCH,COMMIT,TAG,ACTION,COMMIT_SUMMARY}=
+    local -hi VCS_STATUS_{COMMITS_AHEAD,COMMITS_BEHIND,PUSH_COMMITS_AHEAD,PUSH_COMMITS_BEHIND}=0
+    local -hi VCS_STATUS_{NUM_CONFLICTED,NUM_STAGED,NUM_UNSTAGED,NUM_UNTRACKED,STASHES,HAS_UNSTAGED}=0
+
+    local line
+    for line in ${(f)out}; do
+      case $line in
+        '# branch.oid '*)      VCS_STATUS_COMMIT=${line##* } ;;
+        '# branch.head (detached)') ;;
+        '# branch.head '*)     VCS_STATUS_LOCAL_BRANCH=${line##* } ;;
+        '# branch.upstream '*) VCS_STATUS_REMOTE_BRANCH=${${line##* }#*/} ;;
+        '# branch.ab '*)       VCS_STATUS_COMMITS_AHEAD=${${line#*+}% *} VCS_STATUS_COMMITS_BEHIND=${line##*-} ;;
+        '# stash '*)           VCS_STATUS_STASHES=${line##* } ;;
+        'u '*)                 (( ++VCS_STATUS_NUM_CONFLICTED )) ;;
+        '? '*)                 (( ++VCS_STATUS_NUM_UNTRACKED )) ;;
+        [12]' '*)
+          [[ $line[3] == . ]] || (( ++VCS_STATUS_NUM_STAGED ))
+          [[ $line[4] == . ]] || (( ++VCS_STATUS_NUM_UNSTAGED ))
+          ;;
+      esac
+    done
+
+    local state=CLEAN
+    if (( VCS_STATUS_NUM_CONFLICTED )); then state=CONFLICTED
+    elif (( VCS_STATUS_NUM_STAGED || VCS_STATUS_NUM_UNSTAGED )); then state=MODIFIED
+    elif (( VCS_STATUS_NUM_UNTRACKED )); then state=UNTRACKED
+    fi
+
+    local url=$(git remote get-url origin 2>/dev/null) pattern icon
+    for pattern icon in "${POWERLEVEL9K_VCS_GIT_REMOTE_ICONS[@]}"; do
+      [[ $url == ${~pattern} ]] && break
+    done
+
+    my_git_formatter
+    local bg=POWERLEVEL9K_VCS_${state}_BACKGROUND
+    p10k segment -b ${(P)bg} -f 0 -r -i $icon -t "$my_git_format"
+  }
 
   ##########################[ status: exit code of the last command ]###########################
   typeset -g POWERLEVEL9K_STATUS_EXTENDED_STATES=true
