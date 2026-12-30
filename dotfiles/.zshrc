@@ -376,6 +376,12 @@ if [[ "$TERM" == "xterm-kitty" ]] && (( $+commands[kitty] )); then
     alias ssh='kitty +kitten ssh -v -tt -A' # Use '-vvv' for top-level verbose
 fi
 alias ping='ping -c 5'
+# The trailing space of the sudo alias also expands Prezto aliases such as mv='nocorrect mv -i'.
+# Drop those zsh-only prefixes, because sudo cannot run them.
+function sudo {
+    while [[ "$1" == (nocorrect|noglob) ]]; do shift; done
+    command sudo "$@"
+}
 alias sudo='nocorrect sudo '
 
 # Lazy Tools
